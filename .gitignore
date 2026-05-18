@@ -1,0 +1,20 @@
+.vscode
+.venv
+
+# Ignore secrets
+.env
+
+# Ignore python cache files
+__pycache__/
+*.pyc
+
+# Optional: Ignore your auto-generated logs if you don't want them on GitHub
+prep/
+leads/
+
+# user profile
+profile.txt
+resume.pdf
+
+# app assets
+applications_tracker.md
