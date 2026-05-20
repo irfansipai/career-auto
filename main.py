@@ -9,30 +9,33 @@ from email.encoders import encode_base64
 from config import Config
 from ai_service import AIService
 
-def update_tracker(company_name, channel):
-    """Appends a new row using the robust absolute path from Config."""
+def update_tracker(company_name, source, target_info, status):
+    """
+    Appends a new row to the tracker using a zero-redundancy layout.
+    target_info should be pre-formatted (e.g., '📧 hr@...', '📱 +91...', '🔗 https...')
+    """
     date_str = datetime.now().strftime("%Y-%m-%d")
-    prep_link = f"[View Prep File](./prep/{company_name.lower().replace(' ', '_')}_prep.md)"
+    prep_link = f"[Prep File](./prep/{company_name.lower().replace(' ', '_')}_prep.md)"
     file_exists = Config.TRACKER_PATH.exists()
             
-    new_row = f"| {date_str} | {company_name} | {channel} | Email Sent | {prep_link} |\n"
-    with open(Config.TRACKER_PATH, "a") as f:
+    # Clean 6-column layout
+    new_row = f"| {date_str} | {company_name} | {source} | {target_info} | {status} | {prep_link} |\n"
+    
+    with open(Config.TRACKER_PATH, "a", encoding="utf-8") as f:
         if not file_exists:
-            f.write("| Date | Company Name | Channel | Status | Interview Prep |\n")
-            f.write("|------|--------------|---------|--------|----------------|\n")
+            f.write("| Date | Company | Lead Source | Outreach Target | Status | Interview Prep |\n")
+            f.write("|------|---------|-------------|-----------------|--------|----------------|\n")
         f.write(new_row)
 
 def save_prep_guide(company_name, prep_content):
-    """Saves the prep notes inside the verified absolute directory."""
-    # Ensure the directory exists absolutely
     Config.PREP_DIR.mkdir(parents=True, exist_ok=True)
     filename = Config.PREP_DIR / f"{company_name.lower().replace(' ', '_')}_prep.md"
-    with open(filename, "w") as f:
+    with open(filename, "w", encoding="utf-8") as f:
         f.write(f"# Interview Prep Guide: {company_name}\n\n")
         f.write(prep_content)
 
 def send_email(to_email, subject, body):
-    """Sends email using secure credentials and verified absolute resume path."""
+    """Attempts to send the email and returns a boolean success flag."""
     msg = MIMEMultipart()
     msg['From'] = Config.GMAIL_USER
     msg['To'] = to_email
@@ -53,32 +56,66 @@ def send_email(to_email, subject, body):
         server.login(Config.GMAIL_USER, Config.GMAIL_PASSWORD)
         server.sendmail(Config.GMAIL_USER, to_email, msg.as_string())
         server.quit()
-        print(f"✅ Email successfully fired to {to_email}")
+        return True, "✅ Sent (SMTP)"
     except Exception as e:
-        print(f"❌ Failed to send email: {e}")
+        print(f"❌ SMTP Error: {e}")
+        return False, "❌ Failed"
 
-def run_pipeline(company_name, recipient_email, channel, job_desc):
+def run_pipeline(company_name, lead_source, medium, contact_info, job_desc):
+    """
+    medium: 'email', 'whatsapp', 'linkedin', 'portal'
+    contact_info: The actual email, phone number, or URL
+    """
     if not Config.PROFILE_PATH.exists():
-        raise FileNotFoundError(f"❌ Profile file not found at {Config.PROFILE_PATH}. Create profile.txt first.")
+        raise FileNotFoundError(f"❌ Profile file not found at {Config.PROFILE_PATH}")
         
-    with open(Config.PROFILE_PATH, "r") as f:
+    with open(Config.PROFILE_PATH, "r", encoding="utf-8") as f:
         user_profile = f.read()
 
-    # Generic execution across whatever provider is toggled in .env
-    subject, email_body, prep_guide = AIService.generate_assets(user_profile, company_name, job_desc)
-    
-    update_tracker(company_name, channel)
+    # 1. Generate core assets
+    subject, pitch_body, prep_guide = AIService.generate_assets(user_profile, company_name, job_desc)
     save_prep_guide(company_name, prep_guide)
-    print("📝 Tracker updated and prep file saved.")
     
-    # 3. Fire the email
-    send_email(recipient_email, subject, email_body)
+    # 2. Handle routing based on application medium
+    medium = medium.lower()
+    if medium == "email":
+        target_display = f"📧 {contact_info}"
+        success, status_msg = send_email(contact_info, subject, pitch_body)
+    elif medium == "whatsapp":
+        target_display = f"📱 {contact_info}"
+        status_msg = "⏳ Pending Manual DM"
+        print(f"\n⚠️ ACTION REQUIRED: Manually WhatsApp {contact_info} with this pitch:\n{pitch_body}\n")
+    elif medium == "linkedin":
+        target_display = f"👔 {contact_info}"
+        status_msg = "⏳ Pending Manual DM"
+        print(f"\n⚠️ ACTION REQUIRED: Manually LinkedIn DM {contact_info} with this pitch:\n{pitch_body}\n")
+    elif medium == "portal":
+        target_display = f"🔗 {contact_info}"
+        status_msg = "⏳ Pending Manual Form"
+        print(f"\n⚠️ ACTION REQUIRED: Go to {contact_info} and apply using the prep file.\n")
+    else:
+        target_display = f"❓ {contact_info}"
+        status_msg = "⚠️ Unknown Medium"
+
+    # 3. Write securely to the tracker
+    update_tracker(company_name, lead_source, target_display, status_msg)
+    print(f"📝 Logged {company_name} to tracker. Status: {status_msg}")
 
 if __name__ == "__main__":
-    # Test Payload
-    COMPANY = "Tecblic Infotech"
-    EMAIL = "hr@example.com"
-    CHANNEL = "LinkedIn Post"
-    JD = "Looking for an engineer to optimize our production inference pipelines. Required familiarity with FastAPI and containerized Docker environments."
+    # Example 1: Automated Email Route
+    run_pipeline(
+        company_name="Tecblic Infotech",
+        lead_source="Indeed Alert",
+        medium="email",
+        contact_info="hr@example.com",
+        job_desc="FastAPI backend engineer needed for production deployment."
+    )
     
-    run_pipeline(COMPANY, EMAIL, CHANNEL, JD)
+    # Example 2: Manual WhatsApp Route
+    run_pipeline(
+        company_name="Uptech Infoway",
+        lead_source="LinkedIn Message",
+        medium="whatsapp",
+        contact_info="+91 97255 73303",
+        job_desc="Freelance Python Trainer with AI tools experience."
+    )
