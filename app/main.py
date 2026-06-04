@@ -6,7 +6,7 @@ app = FastAPI(title="Auto-Mailer API")
 
 origins = [
     "http://localhost:3000",
-    "https://career-auto-frontend.vercel.app" 
+    "https://career-auto.vercel.app" 
 ]
 
 app.add_middleware(
